@@ -1,0 +1,39 @@
+{
+  "date": "2026-03-09T00:24:20.672861",
+  "config": {
+    "hidden_layers": [
+      256,
+      192,
+      128
+    ],
+    "dropout_rate": 0.35,
+    "l2_lambda": 0.001,
+    "epochs": 100,
+    "batch_size": 32,
+    "initial_lr": 0.001,
+    "min_lr": 1e-06,
+    "early_stopping_patience": 12,
+    "reduce_lr_patience": 5,
+    "reduce_lr_factor": 0.5,
+    "rbm_epochs": 30,
+    "rbm_lr": 0.001,
+    "rbm_batch_size": 64
+  },
+  "best_epoch": 12,
+  "train": {
+    "accuracy": 0.9990990990990991,
+    "samples": 1110
+  },
+  "validation": {
+    "accuracy": 0.9789915966386554,
+    "samples": 238
+  },
+  "test": {
+    "accuracy": 0.957983193277311,
+    "samples": 238
+  },
+  "overfitting": {
+    "train_val_gap": 0.020107502460443683,
+    "train_test_gap": 0.041115905821788146
+  }
+}

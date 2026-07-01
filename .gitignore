@@ -1,0 +1,14 @@
+venv/
+.venv/
+venv313/
+__pycache__/
+*.pyc
+
+COPD-DBN/venv/
+COPD-DBN/data_balanced/
+COPD-DBN/data_final/
+COPD-DBN/features/
+
+uploads/
+reports/
+.env
