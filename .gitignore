@@ -5,9 +5,14 @@ __pycache__/
 *.pyc
 
 COPD-DBN/venv/
+COPD-DBN/data/
 COPD-DBN/data_balanced/
 COPD-DBN/data_final/
 COPD-DBN/features/
+
+data/splits/
+*.npy
+*.wav
 
 uploads/
 reports/
