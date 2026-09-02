@@ -5,10 +5,7 @@ import 'package:http_parser/http_parser.dart';
 import 'auth_manager.dart';
 
 class ApiService {
-  // Change this to your server IP if running on a real device
-  // For Android emulator: 10.0.2.2
-  // For web/desktop on same machine: localhost
-  static const String baseUrl = 'http://localhost:8000/api';
+  static const String baseUrl = 'http://192.168.252.38:8000/api';
   static String? _token;
 
   static void setToken(String token) {
@@ -158,6 +155,7 @@ class ApiService {
     required Map<String, dynamic> symptoms,
     Uint8List? audioBytes,
     String? audioFilename,
+    String audioSource = 'recorded', // 'recorded' or 'uploaded'
   }) async {
     final uri = Uri.parse('$baseUrl/predict/combined');
     final request = http.MultipartRequest('POST', uri);
@@ -171,7 +169,10 @@ class ApiService {
       request.fields[key] = value.toString();
     });
 
-    // Add audio file if provided
+    // Add audio source metadata
+    request.fields['audio_source'] = audioSource;
+
+    // Add audio file if provided.
     if (audioBytes != null) {
       request.files.add(http.MultipartFile.fromBytes(
         'audio',

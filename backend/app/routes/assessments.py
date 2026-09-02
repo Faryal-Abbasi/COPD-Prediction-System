@@ -15,6 +15,7 @@ from app.models.assessment import (
 )
 from app.services.dbn_predictor import dbn_predictor
 from app.services.sound_analyzer import sound_analyzer
+from app.services.fusion_service import fusion_model
 from app.middleware.auth import get_current_user
 from app.database import get_database
 from app.config import settings
@@ -38,6 +39,8 @@ async def combined_assessment(
     ihd: int = Form(...),
     # Optional audio file
     audio: Optional[UploadFile] = File(None),
+    # Audio source metadata
+    audio_source: str = Form("recorded"),  # 'recorded' or 'uploaded'
     current_user: dict = Depends(get_current_user),
 ):
     """
@@ -70,36 +73,90 @@ async def combined_assessment(
     # --- Sound Analysis ---
     sound_result = None
     audio_path = None
+    audio_filename = None  # Track uploaded filename
     if audio and audio.filename:
         os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-        file_ext = os.path.splitext(audio.filename)[1] or ".wav"
-        file_name = f"{uuid.uuid4()}{file_ext}"
-        audio_path = os.path.join(settings.UPLOAD_DIR, file_name)
-
+        
+        # Generate temporary WAV file path
+        temp_wav_name = f"{uuid.uuid4()}.wav"
+        audio_path = os.path.join(settings.UPLOAD_DIR, temp_wav_name)
+        audio_filename = audio.filename  # Store original filename
+        
         try:
+            # Read and validate audio file
             content = await audio.read()
-            with open(audio_path, "wb") as f:
-                f.write(content)
-            sound_result = sound_analyzer.analyze(audio_path)
+            if not content:
+                raise HTTPException(status_code=400, detail="Audio file is empty.")
+            
+            # Import audio validator
+            from app.services.audio_validator import (
+                audio_validator,
+                UnsupportedFormatError,
+                FileTooLargeError,
+                FileTooSmallError,
+                AudioProcessingError,
+            )
+            
+            try:
+                # Validate and convert to standard WAV format
+                wav_bytes, original_format, status = audio_validator.validate_and_convert(
+                    content=content,
+                    filename=audio.filename,
+                    mimetype=audio.content_type,
+                )
+                
+                # Write normalized WAV to temporary file
+                with open(audio_path, "wb") as f:
+                    f.write(wav_bytes)
+                
+                # Analyze sound using existing SoundAnalyzer pipeline
+                sound_result = sound_analyzer.analyze(audio_path)
+                
+            except UnsupportedFormatError:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Unsupported audio format. Supported formats: WAV, MP3, M4A, OGG."
+                )
+            except FileTooLargeError:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Audio file exceeds the 25 MB maximum size."
+                )
+            except FileTooSmallError:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Audio file too small. Please record a longer sample."
+                )
+            except AudioProcessingError:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Unable to read this audio file. Please choose another file."
+                )
+        except HTTPException:
+            raise
         except Exception as e:
-            sound_result = {
-                "error": str(e),
-                "classification": "Unknown",
-                "confidence": 0.0,
-                "is_abnormal": False,
-            }
+            raise HTTPException(
+                status_code=500,
+                detail="Audio analysis failed. Please try again."
+            )
         finally:
             if audio_path and os.path.exists(audio_path):
-                os.remove(audio_path)
+                try:
+                    os.remove(audio_path)
+                except Exception:
+                    pass  # Ignore cleanup errors
 
-    # --- Combined Risk Score ---
-    combined_risk, risk_level, recommendations = _calculate_combined_risk(
-        symptoms_result, sound_result
+    # --- Fusion Model: unified prediction from symptoms + sound + comorbidities ---
+    combined_risk, risk_level, recommendations, fusion_breakdown = (
+        _calculate_combined_risk(symptoms_result, sound_result, symptoms_data)
     )
 
     combined_result = {
+        "model_name": "COPD-DBN Fusion Model",
         "symptoms_result": symptoms_result,
         "sound_result": sound_result,
+        "audio_source": audio_source,  # 'recorded' or 'uploaded'
+        "fusion_breakdown": fusion_breakdown,
         "overall_risk_score": combined_risk,
         "overall_risk_level": risk_level,
         "recommendations": recommendations,
@@ -116,6 +173,7 @@ async def combined_assessment(
         combined_result=combined_result,
         overall_risk_score=combined_risk,
         overall_risk_level=risk_level,
+        audio_filename=audio_filename,  # Store uploaded filename if present
     )
 
     insert_result = await db.assessments.insert_one(assessment_doc)
@@ -228,60 +286,84 @@ async def delete_assessment(
 
 
 # ==============================
-# Helper: Combined Risk Calculation
+# Helper: Combined Risk Calculation (Late Fusion)
 # ==============================
 
-def _calculate_combined_risk(symptoms_result, sound_result):
-    """
-    Calculate combined risk score from symptoms and sound analysis.
+# Clinical Risk Factors — Comorbidities and Demographics
+COMORBIDITY_KEYS = ["diabetes", "muscular", "hypertension", "atrial_fib", "ihd"]
 
-    Weights:
-    - Symptoms: 70% (primary indicator)
-    - Sound: 30% (supplementary indicator)
+
+def _calculate_comorbidity_risk(symptoms_input):
+    """
+    Calculate clinical risk from comorbidities and lifestyle factors.
+
+    This is a clinical risk score, not a COPD probability. It reflects
+    the presence of chronic conditions and smoking exposure that elevate
+    COPD risk independent of the symptom-based DBN prediction.
+
+    Returns:
+        (comorbidity_risk_score_0_100, num_comorbidities)
+    """
+    if not symptoms_input:
+        return 0.0, 0
+
+    # Count chronic conditions (0-5)
+    count = sum(1 for k in COMORBIDITY_KEYS if symptoms_input.get(k) == 1)
+
+    # Each condition contributes ~20-22 points
+    score = min(95.0, count * 22.0)
+
+    # Smoking exposure (strongest COPD risk factor)
+    if symptoms_input.get("smoking") == 2:  # Current smoker
+        score = min(100.0, score + 20.0)
+    elif symptoms_input.get("smoking") == 1:  # Former smoker
+        score = min(100.0, score + 10.0)
+
+    # Pack-history (cumulative smoking exposure)
+    pack = float(symptoms_input.get("pack_history") or 0)
+    score = min(100.0, score + min(15.0, pack * 0.5))
+
+    return score, count
+
+
+def _calculate_combined_risk(symptoms_result, sound_result, symptoms_input=None):
+    """
+    Late-Fusion Integration: Combine predictions from clinical DBN, audio model,
+    and clinical risk factors using confidence-weighted averaging.
+
+    This replaces the old hardcoded 50/30/20 fusion with a principled late-fusion
+    approach that respects the models' own confidence outputs.
+
+    Returns:
+        (overall_risk, risk_level, recommendations, fusion_metadata)
     """
     recommendations = []
 
-    # Get symptoms risk
-    symptoms_risk = 0.0
-    if symptoms_result and "risk_score" in symptoms_result:
-        symptoms_risk = symptoms_result["risk_score"]
+    # Extract clinical/symptom information
+    comorbidity_risk, comorbidity_count = _calculate_comorbidity_risk(symptoms_input)
+
+    # Collect recommendations from individual models
+    if symptoms_result and "recommendations" in symptoms_result:
         recommendations.extend(symptoms_result.get("recommendations", []))
 
-    # Get sound risk
-    sound_risk = 0.0
-    if sound_result:
-        if sound_result.get("is_abnormal"):
-            sound_risk = 50.0 + sound_result.get("abnormality_score", 0.0) * 0.5
-            recommendations.append(
-                "Abnormal breathing sounds detected. Consult a pulmonologist urgently."
-            )
-            recommendations.append(
-                "Consider a spirometry test to assess lung function."
-            )
-        else:
-            sound_risk = max(10.0, 50.0 - sound_result.get("confidence", 50.0) * 0.4)
+    if sound_result and sound_result.get("is_abnormal"):
+        recommendations.append(
+            "Abnormal breathing sounds detected. Consult a pulmonologist urgently."
+        )
+        recommendations.append(
+            "Consider a spirometry test to assess lung function."
+        )
 
-    # Weighted combination
-    if symptoms_result and sound_result:
-        combined_risk = symptoms_risk * 0.7 + sound_risk * 0.3
-    elif symptoms_result:
-        combined_risk = symptoms_risk
-    elif sound_result:
-        combined_risk = sound_risk
-    else:
-        combined_risk = 0.0
+    # --- Use Late-Fusion Service ---
+    combined_risk, risk_level, fusion_metadata = fusion_model.calculate_integrated_risk(
+        clinical_result=symptoms_result,
+        audio_result=sound_result,
+        comorbidity_risk=comorbidity_risk,
+        symptoms_input=symptoms_input,
+    )
 
-    combined_risk = round(min(max(combined_risk, 0.0), 100.0), 2)
-
-    # Determine risk level
-    if combined_risk < 30:
-        risk_level = "LOW"
-    elif combined_risk < 55:
-        risk_level = "MODERATE"
-    elif combined_risk < 80:
-        risk_level = "HIGH"
-    else:
-        risk_level = "VERY HIGH"
+    # Add comorbidity count to metadata for reference
+    fusion_metadata["comorbidity_count"] = comorbidity_count
 
     # Deduplicate recommendations
     seen = set()
@@ -291,4 +373,4 @@ def _calculate_combined_risk(symptoms_result, sound_result):
             seen.add(r)
             unique_recs.append(r)
 
-    return combined_risk, risk_level, unique_recs
+    return combined_risk, risk_level, unique_recs, fusion_metadata

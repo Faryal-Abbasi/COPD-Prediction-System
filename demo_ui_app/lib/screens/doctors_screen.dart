@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:geolocator/geolocator.dart';
 import '../services/api_service.dart';
-// ignore: avoid_web_libraries_in_flutter
-import 'dart:js' as js;
 import 'dart:async';
 
 class DoctorsScreen extends StatefulWidget {
@@ -51,23 +50,37 @@ class _DoctorsScreenState extends State<DoctorsScreen> {
 
   Future<Map<String, double>?> _getPosition() async {
     try {
-      final completer = Completer<Map<String, double>?>();
-      js.context['navigator']['geolocation'].callMethod('getCurrentPosition', [
-        js.allowInterop((pos) {
-          final coords = pos['coords'];
-          final lat = (coords['latitude'] as num).toDouble();
-          final lng = (coords['longitude'] as num).toDouble();
-          completer.complete({'lat': lat, 'lng': lng});
-        }),
-        js.allowInterop((err) {
-          completer.complete(null);
-        }),
-        js.JsObject.jsify({'enableHighAccuracy': false, 'timeout': 10000}),
-      ]);
-      return await completer.future.timeout(
-        const Duration(seconds: 12),
-        onTimeout: () => null,
+      // Check if location services are enabled
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        return null;
+      }
+
+      // Check for permissions
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          return null;
+        }
+      }
+
+      if (permission == LocationPermission.deniedForever) {
+        return null;
+      }
+
+      // Get current location
+      final Position position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.low,
+          timeLimit: Duration(seconds: 10),
+        ),
       );
+
+      return {
+        'lat': position.latitude,
+        'lng': position.longitude,
+      };
     } catch (_) {
       return null;
     }

@@ -41,6 +41,7 @@ COPD-DBN Symptoms/
 │   │   └── services/
 │   │       ├── dbn_predictor.py    ← DBN model loading & inference
 │   │       ├── sound_analyzer.py   ← Audio feature extraction & classification
+│   │       ├── fusion_service.py   ← Confidence-weighted late-fusion integration
 │   │       ├── maps_service.py     ← Google Places API integration
 │   │       └── report_generator.py ← PDF generation with fpdf2
 │   ├── .env                    ← Environment configuration
@@ -127,6 +128,83 @@ Linear(32 → 4)  → Softmax                              ← Output (4 classes
 
 ---
 
+## � Multimodal Integration: Confidence-Weighted Late Fusion
+
+The COPD assessment system combines predictions from two independent expert models:
+
+### System Architecture
+```
+                    Patient Assessment
+                          |
+             ┌────────────┴────────────┐
+             ↓                         ↓
+      Clinical/Symptoms            Audio/Respiratory
+             ↓                         ↓
+       Existing DBN Model      Existing Audio Model
+             ↓                         ↓
+    Clinical Risk Score        Respiratory Risk Score
+    + Confidence               + Confidence
+             │                         │
+             └────────────┬────────────┘
+                          ↓
+                    Late Fusion Layer
+                          ↑
+                          │
+                  Clinical Risk Factors
+                  (Comorbidities, Smoking)
+                          ↓
+              Integrated COPD Risk Score
+                          ↓
+           LOW / MODERATE / HIGH / VERY HIGH
+```
+
+### Why Late Fusion?
+
+The available clinical dataset (1230 patients with severity labels) and audio dataset (1586 augmented samples with binary normal/COPD labels) do **NOT** contain shared patient identifiers. Therefore:
+
+- ❌ Cannot train a joint end-to-end multimodal model on paired clinical/audio data
+- ✅ Use late fusion: Combine independent model predictions at inference time
+
+### Fusion Strategy: Confidence-Weighted Averaging
+
+Each modality contributes to the final risk based on its **model confidence**, not arbitrary fixed weights:
+
+1. **Clinical Branch**: Symptom DBN output with confidence score (0-100)
+2. **Audio Branch**: Respiratory model output with confidence score (0-100)
+3. **Clinical Risk Factors**: Comorbidities, smoking, pack-history with data completeness confidence
+
+**Fusion Formula**:
+```
+Integrated Risk = Σ(Risk_i × Confidence_i) / Σ(Confidence_i)
+
+Where:
+  Risk_i = Individual branch risk score (0-100)
+  Confidence_i = Branch model's reported confidence (0-1)
+```
+
+This approach is:
+- **Principled**: Uses actual model confidence rather than arbitrary percentages
+- **Explainable**: Weights determined by model outputs, not hardcoded
+- **Adaptive**: Handles missing modalities gracefully
+- **Robust**: Reduces impact of low-confidence predictions
+
+### Example
+
+Given inputs:
+- Clinical DBN: Risk=75/100, Confidence=0.92
+- Audio Model: Risk=60/100, Confidence=0.68
+- Comorbidity Score: Risk=45/100, Data Completeness=0.85
+
+Fusion calculates:
+```
+Integrated Risk = (75×0.92 + 60×0.68 + 45×0.85) / (0.92+0.68+0.85)
+                = (69 + 40.8 + 38.25) / 2.45
+                = 148.05 / 2.45
+                ≈ 60.4 → "HIGH" Risk
+```
+
+---
+
 ## 📊 Dataset Details
 
 ### Original Dataset
@@ -145,6 +223,12 @@ Linear(32 → 4)  → Softmax                              ← Output (4 classes
   - VERY SEVERE: 260 patients
 - **Key Separation**: CAT score means: 8 → 17 → 26 → 33 across severity levels
 - **Correlations**: Features are inter-correlated realistically (e.g., more comorbidities with higher severity, smoking correlates with pack-history and age)
+
+### Audio Dataset
+- **Original**: ~167 breathing recordings (40 COPD, 127 normal)
+- **Processed**: 1586 augmented samples with MFCC features (10,000-dimensional)
+- **Labels**: Binary (0=Normal, 1=COPD)
+- **Note**: Audio and clinical datasets do NOT share patient identifiers
 
 ---
 
@@ -171,8 +255,10 @@ Or if using MongoDB as a Windows service, it should already be running.
 ### Step 3: Start the Backend Server
 ```bash
 cd backend
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
+
+**Important**: Use `0.0.0.0` (not `127.0.0.1`) to allow Flutter app to connect from the mobile device on the network.
 
 You should see:
 ```
@@ -221,7 +307,52 @@ This will:
 
 ---
 
-## 🔧 Technology Stack
+## � Flutter App Configuration & Authentication
+
+### Important: All API endpoints require JWT authentication
+The `/api/predict/*` endpoints require a valid JWT token. The Flutter app must:
+
+1. **Register or Login** first:
+   ```dart
+   // POST /api/auth/register
+   // or POST /api/auth/login
+   // Response includes "access_token"
+   ```
+
+2. **Send Token in Requests**:
+   ```dart
+   final headers = {
+     'Authorization': 'Bearer $token',
+     'Content-Type': 'application/x-www-form-urlencoded', // For /api/predict/*
+   };
+   ```
+
+3. **Assessment Submission** requires form data (not JSON):
+   ```dart
+   // POST /api/predict/combined
+   // Send symptoms as form fields:
+   // - age, pack_history, cat_score, had_score
+   // - gender, smoking, diabetes, muscular
+   // - hypertension, atrial_fib, ihd
+   // Optionally attach audio file
+   ```
+
+4. **Network Configuration**:
+   - Backend IP: `192.168.1.14` (your machine's local network IP)
+   - Backend Port: `8000`
+   - Full URL: `http://192.168.1.14:8000/api`
+   - Flutter must be on the same WiFi network to access backend
+
+### Troubleshooting Connection Issues
+- ✅ Ensure backend is running: `python -m uvicorn app.main:app --host 0.0.0.0 --port 8000`
+- ✅ Verify MongoDB is running: `mongod`
+- ✅ Check Flutter device is on same network as PC
+- ✅ Verify IP address: `ipconfig` (Windows) or `ifconfig` (Mac/Linux)
+- ✅ Test connectivity: `Invoke-WebRequest -Uri 'http://192.168.1.14:8000/api/health'` (Windows PowerShell)
+
+---
+
+## �🔧 Technology Stack
 
 | Component | Technology |
 |-----------|-----------|

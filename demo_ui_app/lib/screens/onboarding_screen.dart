@@ -17,7 +17,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       icon: Icons.air,
       title: 'Welcome to COPD Detection',
       subtitle: 'AI-Powered Respiratory Health Screening',
-      description: 'This app uses advanced Deep Belief Network (DBN) technology with 98.56% accuracy to help detect early signs of Chronic Obstructive Pulmonary Disease (COPD).',
+      description: 'This app uses advanced Deep Belief Network (DBN) technology to help detect early signs of Chronic Obstructive Pulmonary Disease (COPD).',
       color: const Color(0xFF1A5276),
     ),
     OnboardingData(

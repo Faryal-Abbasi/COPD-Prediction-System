@@ -24,7 +24,7 @@ class HelpScreen extends StatelessWidget {
             _buildSection(
               icon: Icons.psychology,
               title: 'How Our AI Works',
-              content: 'Our app uses a Deep Belief Network (DBN) trained on respiratory sound recordings. It analyzes audio patterns to detect abnormalities associated with COPD with 98.56% accuracy.',
+              content: 'Our app uses a Deep Belief Network (DBN) trained on respiratory sound recordings. It analyzes audio patterns to detect abnormalities associated with COPD.',
             ),
             _buildSection(
               icon: Icons.checklist,

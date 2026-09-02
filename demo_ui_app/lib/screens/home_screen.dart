@@ -124,23 +124,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withOpacity(0.2),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: const Text('98.56% Accuracy', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
-                                  ),
-                                  const Spacer(),
-                                  const Icon(Icons.psychology, color: Colors.white, size: 24),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
                               const Text('How It Works', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 12),
                               const Row(
                                 children: [
                                   _StepBadge(number: '1', label: 'Symptoms'),

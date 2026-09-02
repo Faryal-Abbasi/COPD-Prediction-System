@@ -79,7 +79,7 @@ void _submit() async {
       });
     }
   } catch (e) {
-    setState(() => _errorMessage = 'Cannot connect to server');
+    setState(() => _errorMessage = 'Error:$e');
   } finally {
     setState(() => _isLoading = false);
   }
@@ -161,6 +161,15 @@ void _submit() async {
                                 filled: true,
                                 fillColor: Colors.grey.shade50,
                               ),
+                                   validator: (value) {
+                                if (value == null || value.trim().isEmpty) {
+                                  return 'Name is required';
+                                }
+                                if (value.trim().length < 2) {
+                                  return 'Name must be at least 2 characters';
+                                }
+                                return null;
+                              },
                             ),
                             const SizedBox(height: 16),
                             // Gender selection

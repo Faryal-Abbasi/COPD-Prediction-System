@@ -26,6 +26,7 @@ router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register(user_data: UserRegister):
     """Register a new user."""
+    print(f"DEBUG: Received register data: {user_data.model_dump()}")
     db = get_database()
 
     # Check if email already exists

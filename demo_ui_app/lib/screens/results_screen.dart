@@ -191,8 +191,8 @@ class _ResultsScreenState extends State<ResultsScreen>
     IconData typeIcon;
     switch (_assessmentType) {
       case 'combined':
-        typeLabel = 'Combined Assessment (Symptoms + Sound)';
-        typeIcon = Icons.merge_type;
+        typeLabel = 'COPD Assessment';
+        typeIcon = Icons.assessment;
         break;
       case 'symptoms':
         typeLabel = 'Symptoms-Only Assessment';
@@ -291,7 +291,8 @@ class _ResultsScreenState extends State<ResultsScreen>
   }
 
   Widget _buildSoundAnalysis() {
-    final classification = _soundResult?['classification'] ?? 'N/A';
+    final classification =
+        _soundResult?['label'] ?? _soundResult?['classification'] ?? 'N/A';
     final confidence =
         (_soundResult?['confidence'] as num?)?.toDouble() ?? 0.0;
     final isAbnormal = _soundResult?['is_abnormal'] ?? false;

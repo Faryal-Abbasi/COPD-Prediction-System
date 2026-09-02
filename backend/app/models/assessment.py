@@ -79,6 +79,7 @@ def create_assessment_document(
     combined_result: dict = None,
     overall_risk_score: float = 0.0,
     overall_risk_level: str = "UNKNOWN",
+    audio_filename: str = None,
 ) -> dict:
     return {
         "user_id": user_id,
@@ -89,5 +90,6 @@ def create_assessment_document(
         "combined_result": combined_result,
         "overall_risk_score": overall_risk_score,
         "overall_risk_level": overall_risk_level,
+        "audio_filename": audio_filename,  # Track uploaded filename for uploaded audio
         "created_at": datetime.utcnow(),
     }

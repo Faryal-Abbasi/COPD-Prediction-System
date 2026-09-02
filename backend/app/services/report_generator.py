@@ -232,13 +232,50 @@ class ReportGenerator:
         sound_result = assessment.get("sound_result")
         if sound_result:
             pdf.section_title("Breathing Sound Analysis")
-            pdf.add_table_row("Classification", sound_result.get("classification", "N/A"), fill=True)
-            pdf.add_table_row("Confidence", f"{sound_result.get('confidence', 0):.1f}%")
+            
+            # Audio source indicator with filename
+            combined = assessment.get("combined_result") or {}
+            audio_source = combined.get("audio_source", "recorded")
+            audio_filename = assessment.get("audio_filename")
+            
+            # Display audio source information
+            if audio_source == "recorded":
+                pdf.add_table_row("Audio Source", "Recorded using device microphone", fill=True)
+            else:
+                # Uploaded from device
+                source_info = "Uploaded from device"
+                if audio_filename:
+                    source_info += f" - {audio_filename}"
+                pdf.add_table_row("Audio Source", source_info, fill=True)
+            
+            # Classification and confidence
+            pdf.add_table_row(
+                "Classification",
+                sound_result.get("label", sound_result.get("classification", "N/A")),
+            )
+            pdf.add_table_row("Confidence", f"{sound_result.get('confidence', 0):.1f}%", fill=True)
             pdf.add_table_row(
                 "Abnormal Sound",
                 "Yes - Abnormal sounds detected" if sound_result.get("is_abnormal") else "No - Normal breathing pattern",
-                fill=True,
             )
+            
+            # Display raw probabilities for reference (if available)
+            if sound_result.get("probabilities"):
+                pdf.ln(2)
+                pdf.set_font("Helvetica", "B", 10)
+                pdf.set_text_color(26, 82, 118)
+                pdf.cell(0, 8, "  Classification Probabilities", ln=True)
+                pdf.ln(1)
+                
+                probs = sound_result.get("probabilities", {})
+                colors = {
+                    "Normal": (39, 174, 96),
+                    "COPD": (231, 76, 60),
+                }
+                for classification, prob_val in probs.items():
+                    color = colors.get(classification, (100, 100, 100))
+                    pdf.add_probability_bar(f"  {classification}", float(prob_val), color)
+            
             pdf.ln(2)
 
         # ---------- Recommendations ----------

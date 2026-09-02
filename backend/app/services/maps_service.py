@@ -33,7 +33,7 @@ class MapsService:
         Returns:
             dict with list of nearby doctors
         """
-        if not self.api_key or self.api_key == "YOUR_GOOGLE_MAPS_API_KEY_HERE":
+        if not self.api_key or self.api_key == "GOOGLE_MAPS_API_KEY":
             return {
                 "doctors": [],
                 "total": 0,
@@ -102,7 +102,7 @@ class MapsService:
 
     async def get_place_details(self, place_id: str) -> Dict:
         """Get detailed information about a specific doctor/clinic."""
-        if not self.api_key or self.api_key == "YOUR_GOOGLE_MAPS_API_KEY_HERE":
+        if not self.api_key or self.api_key == "GOOGLE_MAPS_API_KEY":
             return {"error": "API key not configured"}
 
         try:
